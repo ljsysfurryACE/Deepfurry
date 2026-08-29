@@ -98,13 +98,16 @@ echo "[6/6] 构建 UEFI 镜像 (64MB)..."
 cd $DISTRO_DIR
 IMG=cloudlte_uefi.img
 rm -f $IMG
-dd if=/dev/zero of=$IMG bs=1M count=64 2>/dev/null
+echo "  构建 512MB 镜像 (128MB EFI + 384MB 数据分区)..."
+dd if=/dev/zero of=$IMG bs=1M count=512 2>/dev/null
 parted -s $IMG mklabel gpt 2>/dev/null
-parted -s $IMG mkpart primary fat32 1MiB 63MiB 2>/dev/null
+parted -s $IMG mkpart primary fat32 1MiB 129MiB 2>/dev/null
 parted -s $IMG set 1 esp on 2>/dev/null
+parted -s $IMG mkpart primary ext4 129MiB 511MiB 2>/dev/null
 
 LOOP=$(losetup -Pf --show $IMG 2>/dev/null)
 mkfs.vfat -F32 -n CLOUDLTE ${LOOP}p1 2>/dev/null
+mkfs.ext4 -L APTROOT ${LOOP}p2 2>/dev/null
 mount ${LOOP}p1 /mnt 2>/dev/null
 mkdir -p /mnt/EFI/BOOT /mnt/boot/grub
 grub-mkimage -o /mnt/EFI/BOOT/BOOTX64.EFI -O x86_64-efi -p /EFI/BOOT \
@@ -127,22 +130,38 @@ menuentry "Cloud LTE OS - 详细日志" {
     initrd /boot/initrd.img
 }
 GRUBEOF
+# 拷贝 apt 支持包到数据分区
+echo "[7/7] 拷贝 apt 支持到数据分区..."
+mkdir -p /mnt/data
+mount ${LOOP}p2 /mnt/data 2>/dev/null
+mkdir -p /mnt/data/apt
+if [ -f /tmp/cloudlte-apt-rootfs.tar.gz ]; then
+  cp /tmp/cloudlte-apt-rootfs.tar.gz /mnt/data/apt/ubuntu-rootfs.tar.gz
+elif [ -f apt-ubuntu/ubuntu-rootfs.tar.gz ]; then
+  cp apt-ubuntu/ubuntu-rootfs.tar.gz /mnt/data/apt/
+else
+  echo "⚠️  ubuntu-rootfs.tar.gz 未找到, apt 支持跳过"
+fi
+cp apt-ubuntu/apt /mnt/data/apt/ 2>/dev/null
+cp apt-ubuntu/install-apt.sh /mnt/data/apt/ 2>/dev/null
+chmod +x /mnt/data/apt/apt /mnt/data/apt/install-apt.sh 2>/dev/null
+ls -la /mnt/data/apt/ 2>/dev/null
 sync
+umount /mnt/data 2>/dev/null
 umount /mnt 2>/dev/null
 losetup -d $LOOP 2>/dev/null
 
-cp $IMG /root/.openclaw/workspace/cloudlte_v8.1.img
+cp $IMG /root/.openclaw/workspace/cloudlte_v8.3.img
 
 echo ""
 echo "======================"
 echo "  ☁️ 构建完成!"
 echo "======================"
-echo "  v8.1 更新内容:"
-echo "  ✅ WiFi 支持 (wpa_supplicant + iw)"
-echo "  ✅ TUI 管理面板 (dialog)"
-echo "  ✅ 包管理器 deep v2 (5个包)"
-echo "  ✅ htop 进程监控"
-echo "  ✅ GRUB 启动菜单 (3模式)"
+echo "  v8.3 更新内容:"
+echo "  ✅ apt 包管理器 (Ubuntu chroot, 数据分区)"
+echo "  ✅ deep 管理器 (保留)"
+echo "  ✅ 512MB 镜像 (128MB EFI + 384MB 数据)"
+echo "  ✅ WiFi + TUI + Swap + Logrotate"
 echo ""
-echo "  镜像: /root/.openclaw/workspace/cloudlte_v8.1.img"
-ls -lh /root/.openclaw/workspace/cloudlte_v8.1.img
+echo "  镜像: /root/.openclaw/workspace/cloudlte_v8.3.img"
+ls -lh /root/.openclaw/workspace/cloudlte_v8.3.img

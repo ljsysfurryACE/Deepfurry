@@ -44,6 +44,41 @@ rm -rf /tmp/* 2>/dev/null
 # Start networking (eth0 DHCP)
 udhcpc -i eth0 -q -s /usr/share/udhcpc/default.script 2>/dev/null &
 
+# ===== apt 支持 (Ubuntu chroot, 数据分区) =====
+APT_ROOT=/opt/ubuntu-rootfs
+mount_apt() {
+    # 找数据分区 (GPT p2, ext4)
+    for dev in /dev/sda2 /dev/vda2 /dev/nvme0n1p2 /dev/mmcblk0p2; do
+        [ -b "$dev" ] || continue
+        mkdir -p /mnt/data
+        mount "$dev" /mnt/data 2>/dev/null && {
+            echo "  ✅ 数据分区已挂载: $dev"
+            # 安装 apt 命令 (首次)
+            if [ -f /mnt/data/apt/apt ] && [ ! -x /usr/bin/apt ]; then
+                cp /mnt/data/apt/apt /usr/bin/apt
+                ln -sf /usr/bin/apt /usr/bin/apt-get
+                chmod +x /usr/bin/apt
+                echo "  ✅ apt 命令已安装 (Ubuntu 生态)"
+            fi
+            # 解压 Ubuntu rootfs (首次, 需内存 >256MB)
+            if [ -f /mnt/data/apt/ubuntu-rootfs.tar.gz ] && [ ! -d "$APT_ROOT/usr/bin" ]; then
+                RAM_KB=$(grep MemTotal /proc/meminfo | awk '{print $2}')
+                if [ "$RAM_KB" -gt 262144 ]; then
+                    echo "  解压 Ubuntu rootfs (首次启动, 需 1-2 分钟)..."
+                    mkdir -p "$APT_ROOT"
+                    tar xzf /mnt/data/apt/ubuntu-rootfs.tar.gz -C / --strip-components=1 --wildcards 'cloudlte-ubuntu-rootfs/*' 2>/dev/null
+                    echo "  ✅ Ubuntu rootfs 就绪: apt install curl 可用"
+                else
+                    echo "  ⚠️  内存不足 (<256MB), apt 需手动启用: apt shell"
+                fi
+            fi
+            return 0
+        }
+    done
+    echo "  ⚠️  未找到数据分区, apt 不可用 (deep 管理器正常)"
+}
+mount_apt
+
 # Welcome screen
 clear
 echo ""
@@ -55,7 +90,8 @@ echo "  ======================================="
 echo ""
 echo "  Commands:"
 echo "    menu    - 系统管理面板"
-echo "    deep    - 包管理器"
+echo "    deep    - 包管理器 (原生静态包)"
+echo "    apt     - 包管理器 (Ubuntu 生态)"
 echo "    shell   - 命令行"
 echo ""
 
