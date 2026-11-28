@@ -1,3 +1,20 @@
+> ## ⚠️ 旧镜像安全警告（2026-11-28）
+>
+> **本仓库里 2026-11-28 之前构建的镜像（见下表）含一个会破坏宿主系统的 bug，请勿直接启动。**
+>
+> `init.sh` 解压 Ubuntu rootfs 时写的是 `tar -C /`，而判据 `[ ! -d "$APT_ROOT/usr/bin" ]`
+> 因为解压目标错了永远成立。后果：**只要数据分区上存在 `apt/ubuntu-rootfs.tar.gz`，
+> 每次开机都会把 Ubuntu rootfs 覆盖到正在运行的根文件系统上。**
+>
+> 受影响文件：`deepfurry_uefi.img`、`deepfurry_uefi_v2...v7.img`、`deepfurry_v8.1.img`、
+> `deepfurry_v8.2.img`、`cloudlte_v8.2.img`、`deepfurry-7.1.5-installer.iso`、
+> `deepfurry-7.1.5-v8.1-installer.iso`、`initrd.img`
+>
+> 已修复：commit `d0a127e`（init.sh）与 `a0ca347`（apt-ubuntu/install-apt.sh）。
+> **修复只存在于源码，旧镜像里仍然是坏的**，需要重新构建才会带上。
+>
+> 详见 [WARNING-OLD-IMAGES.md](WARNING-OLD-IMAGES.md)。
+
 # ☁️ Cloud LTE OS — Linux from Scratch
 
 **Cloud LTE OS** 从零编译的微型 Linux 发行版，基于 Linux 7.1.5 内核 + BusyBox。
