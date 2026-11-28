@@ -16,15 +16,26 @@ UBUNTU_ROOT=/opt/ubuntu-rootfs
 echo "=== ☁️ Cloud LTE OS + apt (Ubuntu chroot) ==="
 
 # 1. 解压 Ubuntu rootfs
-if [ -d "$UBUNTU_ROOT/usr/bin/apt" ]; then
+if [ -x "$UBUNTU_ROOT/usr/bin/apt" ]; then
     echo "✅ Ubuntu rootfs 已存在, 跳过解压"
 else
     echo "[1/3] 解压 Ubuntu rootfs..."
     mkdir -p "$UBUNTU_ROOT"
-    tar xzf "$SRC" -C / --strip-components=1 --wildcards 'cloudlte-ubuntu-rootfs/*' 2>/dev/null || \
-    tar xzf "$SRC" -C "$UBUNTU_ROOT" --strip-components=1 2>/dev/null || \
-    { echo "❌ 解压失败"; exit 1; }
-    echo "✅ rootfs: $(du -sh $UBUNTU_ROOT | cut -f1)"
+    # 解到临时目录，校验通过后整体替换：解压中断不会留下半个 rootfs，
+    # 也绝不会写到运行中的 /（旧版本这里有一个 -C / 的分支，会覆盖宿主系统）
+    TMP_ROOT="$UBUNTU_ROOT.tmp.$$"
+    rm -rf "$TMP_ROOT"; mkdir -p "$TMP_ROOT"
+    tar xzf "$SRC" -C "$TMP_ROOT" --strip-components=1 --wildcards 'cloudlte-ubuntu-rootfs/*' 2>/dev/null || \
+    tar xzf "$SRC" -C "$TMP_ROOT" --strip-components=1 2>/dev/null || true
+    if [ -x "$TMP_ROOT/usr/bin/apt" ]; then
+        rm -rf "$UBUNTU_ROOT"
+        mv "$TMP_ROOT" "$UBUNTU_ROOT"
+        echo "✅ rootfs: $(du -sh $UBUNTU_ROOT | cut -f1)"
+    else
+        rm -rf "$TMP_ROOT"
+        echo "❌ 解压失败（或 tarball 不含 usr/bin/apt），未改动现有系统"
+        exit 1
+    fi
 fi
 
 # 2. 安装 apt 命令
