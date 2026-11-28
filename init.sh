@@ -61,13 +61,31 @@ mount_apt() {
                 echo "  ✅ apt 命令已安装 (Ubuntu 生态)"
             fi
             # 解压 Ubuntu rootfs (首次, 需内存 >256MB)
-            if [ -f /mnt/data/apt/ubuntu-rootfs.tar.gz ] && [ ! -d "$APT_ROOT/usr/bin" ]; then
+            if [ -f /mnt/data/apt/ubuntu-rootfs.tar.gz ] && [ ! -x "$APT_ROOT/usr/bin/apt" ]; then
+                # 防呆：目标必须是 $APT_ROOT 下的真实子目录，绝不能是 / 
+                case "$APT_ROOT" in
+                    ""|"/"|"/."*) 
+                        echo "  ❌ APT_ROOT 非法 ($APT_ROOT)，拒绝解压"
+                        return 1 ;;
+                esac
                 RAM_KB=$(grep MemTotal /proc/meminfo | awk '{print $2}')
                 if [ "$RAM_KB" -gt 262144 ]; then
                     echo "  解压 Ubuntu rootfs (首次启动, 需 1-2 分钟)..."
                     mkdir -p "$APT_ROOT"
-                    tar xzf /mnt/data/apt/ubuntu-rootfs.tar.gz -C / --strip-components=1 --wildcards 'cloudlte-ubuntu-rootfs/*' 2>/dev/null
-                    echo "  ✅ Ubuntu rootfs 就绪: apt install curl 可用"
+                    # 必须先解到临时目录，成功后再整体挪进 APT_ROOT，
+                    # 中途断电不会留下半个 rootfs
+                    TMP_ROOT="$APT_ROOT.tmp.$$"
+                    rm -rf "$TMP_ROOT"; mkdir -p "$TMP_ROOT"
+                    if tar xzf /mnt/data/apt/ubuntu-rootfs.tar.gz -C "$TMP_ROOT" \
+                           --strip-components=1 --wildcards 'cloudlte-ubuntu-rootfs/*' 2>/dev/null \
+                       && [ -x "$TMP_ROOT/usr/bin/apt" ]; then
+                        rm -rf "$APT_ROOT"
+                        mv "$TMP_ROOT" "$APT_ROOT"
+                        echo "  ✅ Ubuntu rootfs 就绪: $APT_ROOT/usr/bin/apt"
+                    else
+                        rm -rf "$TMP_ROOT"
+                        echo "  ⚠️  rootfs 解压失败，已清理临时目录 (未改动系统)"
+                    fi
                 else
                     echo "  ⚠️  内存不足 (<256MB), apt 需手动启用: apt shell"
                 fi
